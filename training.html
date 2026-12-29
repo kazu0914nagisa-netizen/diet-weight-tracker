@@ -13,17 +13,17 @@ let msalApp=null;
 let authReady=null;
 async function authInit(){
   if(!window.msal){$('cloudStatus').textContent='認証ライブラリを読み込めません。通信を確認してください';return}
-  msalApp=new msal.PublicClientApplication({auth:{clientId:CLIENT_ID,authority:'https://login.microsoftonline.com/consumers',redirectUri:REDIRECT_URI},cache:{cacheLocation:'localStorage'}});
-  try{await msalApp.handleRedirectPromise();setCloudStatus()}catch(e){$('cloudStatus').textContent='認証処理エラー: '+e.message}
+  msalApp=new msal.PublicClientApplication({auth:{clientId:CLIENT_ID,authority:'https://login.microsoftonline.com/consumers',redirectUri:REDIRECT_URI,navigateToLoginRequestUrl:false},cache:{cacheLocation:'localStorage'}});
+  try{const result=await msalApp.handleRedirectPromise();if(result&&result.account)msalApp.setActiveAccount(result.account);setCloudStatus()}catch(e){$('cloudStatus').textContent='認証処理エラー: '+e.message}
 }
 function setCloudStatus(){if(msalApp)$('cloudStatus').textContent=msalApp.getAllAccounts().length?'OneDrive：接続済み':'OneDrive：未接続'}
 async function getToken(interactive){
  if(authReady)await authReady;
  if(!msalApp)throw Error('認証の準備ができていません');
  let account=msalApp.getAllAccounts()[0];
- if(!account){if(!interactive)throw Error('Microsoftアカウントに接続してください');const r=await msalApp.loginPopup({scopes:SCOPES});account=r.account}
+ if(!account){if(!interactive)throw Error('Microsoftアカウントに接続してください');await msalApp.loginRedirect({scopes:SCOPES});throw Error('Microsoft認証画面に移動します')}
  try{return (await msalApp.acquireTokenSilent({scopes:SCOPES,account})).accessToken}
- catch(e){if(!interactive)throw Error('再接続してください');return (await msalApp.acquireTokenPopup({scopes:SCOPES,account})).accessToken}
+ catch(e){if(!interactive)throw Error('再接続してください');await msalApp.acquireTokenRedirect({scopes:SCOPES,account});throw Error('Microsoft認証画面に移動します')}
 }
 async function graph(url,token,options={}){
  const res=await fetch('https://graph.microsoft.com/v1.0'+url,{...options,headers:{Authorization:'Bearer '+token,...(options.headers||{})}});
@@ -46,7 +46,7 @@ async function uploadTraining(interactive=false){
  $('cloudStatus').textContent='OneDriveに保存しました（運動記録 '+Object.keys(data).length+'日分）';
  }catch(e){$('cloudStatus').textContent='OneDrive保存失敗：'+e.message}
 }
-$('connect').onclick=async()=>{try{await getToken(true);setCloudStatus()}catch(e){$('cloudStatus').textContent='接続失敗：'+e.message}};
+$('connect').onclick=async()=>{try{await getToken(true);setCloudStatus()}catch(e){$('cloudStatus').textContent=e.message.includes('認証画面に移動')?'Microsoft認証画面に移動します':'接続失敗：'+e.message}};
 $('upload').onclick=()=>uploadTraining(true);
 authReady=authInit();
 function cell(v){return '"'+String(v??'').replace(/"/g,'""')+'"'}
